@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Plazas de Santa Cruz de la Sierra</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+    }
+
+    #map {
+      height: 100vh;
+      width: 100%;
+    }
+
+    /* Panel de información */
+    .info-panel {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+      min-width: 200px;
+      max-width: 260px;
+    }
+
+    .info-panel h3 {
+      margin: 0 0 8px 0;
+      font-size: 14px;
+      color: #2D6A4F;
+    }
+
+    .info-panel p {
+      margin: 4px 0;
+      font-size: 12px;
+      color: #555;
+    }
+
+    .estado-bueno {
+      color: #2D6A4F;
+      font-weight: bold;
+    }
+
+    .estado-regular {
+      color: #F4A261;
+      font-weight: bold;
+    }
+
+    .estado-malo {
+      color: #E63946;
+      font-weight: bold;
+    }
+
+    /* ── PANEL DE FILTROS ── */
+    #panel-filtro {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 16px;
+      border-radius: 10px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.2);
+      width: 240px;
+      font-family: Arial, sans-serif;
+    }
+
+    #panel-filtro h4 {
+      margin: 0 0 12px 0;
+      font-size: 13px;
+      color: #2D6A4F;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    #panel-filtro input,
+    #panel-filtro select {
+      width: 100%;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      border: 1px solid #D0D5DD;
+      border-radius: 6px;
+      font-size: 13px;
+      box-sizing: border-box;
+      outline: none;
+    }
+
+    #panel-filtro input:focus,
+    #panel-filtro select:focus {
+      border-color: #52B788;
+    }
+
+    #btn-limpiar {
+      width: 100%;
+      padding: 8px;
+      background: #2D6A4F;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    #btn-limpiar:hover {
+      background: #52B788;
+    }
+
+    #contador {
+      font-size: 11px;
+      color: #888;
+      text-align: center;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Contenedor del mapa -->
+  <div id="map"></div>
+
+  <!-- Panel de filtros -->
+  <div id="panel-filtro">
+    <h4>🔍 Buscar Plaza</h4>
+
+    <input type="text" id="input-nombre" placeholder="Nombre de la plaza..." />
+
+    <select id="select-distrito">
+      <option value="">Todos los distritos</option>
+      <option value="1">Distrito 1</option>
+      <option value="2">Distrito 2</option>
+      <option value="3">Distrito 3</option>
+      <option value="4">Distrito 4</option>
+      <option value="5">Distrito 5</option>
+      <option value="6">Distrito 6</option>
+      <option value="7">Distrito 7</option>
+      <option value="8">Distrito 8</option>
+      <option value="9">Distrito 9</option>
+      <option value="10">Distrito 10</option>
+      <option value="11">Distrito 11</option>
+    </select>
+
+    <button id="btn-limpiar">Limpiar filtro</button>
+    <div id="contador"></div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+
+    // 1. Crear el mapa centrado en Santa Cruz de la Sierra
+    const map = L.map('map').setView([-17.7833, -63.1821], 13);
+
+    // 2. Agregar el mapa base de OpenStreetMap
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    // 3. Función para definir el color según estado
+    function colorEstado(estado) {
+      if (estado === 'Bueno') return '#2D6A4F';
+      if (estado === 'Regular') return '#F4A261';
+      if (estado === 'Malo') return '#E63946';
+      return '#999999'; // sin dato
+    }
+
+    // ── VARIABLES GLOBALES DEL FILTRO ──
+    let capaGeojson;   // guarda la capa para poder filtrarla
+    let todosLosDatos; // guarda el GeoJSON original completo
+
+    // ── FUNCIÓN QUE APLICA EL FILTRO ──
+    function aplicarFiltro() {
+      const textoBusqueda = document.getElementById('input-nombre')
+        .value.toLowerCase().trim();
+      const distritoSelec = document.getElementById('select-distrito').value;
+
+      // Eliminar la capa actual del mapa
+      if (capaGeojson) map.removeLayer(capaGeojson);
+
+      // Filtrar los features según los criterios
+      const datosFiltrados = {
+        type: 'FeatureCollection',
+        features: todosLosDatos.features.filter(f => {
+          const p = f.properties;
+          const nombre = (p.nom_ofic || p.name || '').toLowerCase();
+          const distrito = (p.distrito || '').toString();
+
+          const coincideNombre = textoBusqueda === '' || nombre.includes(textoBusqueda);
+          const coincideDistrito = distritoSelec === '' || distrito === distritoSelec;
+
+          return coincideNombre && coincideDistrito;
+        })
+      };
+
+      // Dibujar solo las plazas que coinciden
+      capaGeojson = L.geoJSON(datosFiltrados, {
+        style: function (feature) {
+          const hayFiltro = textoBusqueda !== '' || distritoSelec !== '';
+          return {
+            fillColor: colorEstado(feature.properties.estado),
+            fillOpacity: 0.7,
+            color: hayFiltro ? '#FFD700' : '#FFFFFF', // amarillo si hay filtro
+            weight: hayFiltro ? 3 : 1.5
+          };
+        },
+        onEachFeature: function (feature, layer) {
+          const p = feature.properties;
+          const nombre = p.nom_ofic || p.name || 'Sin nombre';
+          const estado = p.estado || 'Sin dato';
+          const claseEstado = 'estado-' + estado.toLowerCase();
+          layer.bindPopup(`
+          <b style="font-size:14px">${nombre}</b><br>
+          <hr style="margin:6px 0">
+          <b>Nombre OSM:</b>   ${p.name || '—'}<br>
+          <b>Distrito:</b>     ${p.distrito || '—'}<br>
+          <b>Estado:</b>
+            <span class="${claseEstado}">${estado}</span><br>
+          <b>Área:</b>         ${p.area_mts ? p.area_mts + ' m²' : '—'}<br>
+          <b>Juegos:</b>       ${p.juegos || '—'}<br>
+          <b>Wifi:</b>         ${p.wifi || '—'}<br>
+          <b>Barrio:</b>       ${p.addr_neigh || '—'}<br>
+          <b>Responsable:</b>  ${p.respons || '—'}
+        `);
+        }
+      }).addTo(map);
+
+      // Mostrar contador de resultados
+      const total = datosFiltrados.features.length;
+      document.getElementById('contador').textContent =
+        total === 0 ? 'Sin resultados' : `${total} plaza(s) encontrada(s)`;
+    }
+
+    // 4. Cargar el GeoJSON con las plazas
+    fetch('plazas_santacruz.geojson')
+      .then(r => r.json())
+      .then(data => {
+        todosLosDatos = data; // guardar para el filtro
+        aplicarFiltro();      // dibujar todas al inicio
+
+        // Escuchar cambios en el buscador de texto
+        document.getElementById('input-nombre')
+          .addEventListener('input', aplicarFiltro);
+
+        // Escuchar cambios en el dropdown de distrito
+        document.getElementById('select-distrito')
+          .addEventListener('change', aplicarFiltro);
+
+        // Botón limpiar
+        document.getElementById('btn-limpiar')
+          .addEventListener('click', () => {
+            document.getElementById('input-nombre').value = '';
+            document.getElementById('select-distrito').value = '';
+            document.getElementById('contador').textContent = '';
+            aplicarFiltro();
+          });
+      });
+
+  </script>
+</body>
+
+</html>
